@@ -103,24 +103,44 @@ add_action('admin_menu', function () {
     });
 });
 
-function esignly_send_from_template($template_key, $title, $name, $email, $role = 'Signer 1') {
+function esignly_extract_api_error($body, $code) {
+    if (is_array($body)) {
+        if (isset($body['error']) && is_array($body['error'])) {
+            $msg = $body['error']['message'] ?? ($body['error']['detail'] ?? '');
+            $ec  = $body['error']['code'] ?? '';
+            if (!empty($msg) && !empty($ec)) return $msg . ' (' . $ec . ')';
+            if (!empty($msg)) return (string) $msg;
+            if (!empty($ec)) return (string) $ec;
+        }
+        if (isset($body['error']) && is_string($body['error']) && $body['error'] !== '') return $body['error'];
+        if (isset($body['message']) && is_string($body['message']) && $body['message'] !== '') return $body['message'];
+    }
+    return 'HTTP ' . (int) $code;
+}
+
+function esignly_send_from_template($template_key, $title, $name, $email, $role = 'Signer 1', $idempotency_key = '') {
     $api_key = get_option('esignly_api_key', '');
     if (empty($api_key) || empty($template_key) || !is_email($email)) {
         return new WP_Error('esignly_config', 'eSignly API key, template key, and valid email are required.');
     }
+    $idem = !empty($idempotency_key)
+        ? sanitize_text_field($idempotency_key)
+        : ('wp-' . (function_exists('wp_generate_uuid4') ? wp_generate_uuid4() : uniqid('', true)));
     $res = wp_remote_post('https://acc.esignly.com/api/v1/api/signing-requests/from-template', [
         'timeout' => 25,
         'headers' => [
-            'Authorization' => 'Bearer ' . $api_key,
-            'X-Api-Key'     => $api_key,
-            'Content-Type'  => 'application/json',
-            'Accept'        => 'application/json',
+            'Authorization'   => 'Bearer ' . $api_key,
+            'X-Api-Key'       => $api_key,
+            'Idempotency-Key' => $idem,
+            'Content-Type'    => 'application/json',
+            'Accept'          => 'application/json',
         ],
         'body' => wp_json_encode([
-            'template_key' => $template_key,
-            'title'        => $title,
-            'chain'        => false,
-            'recipients'   => [['role' => $role, 'name' => $name, 'email' => $email]],
+            'template_key'    => $template_key,
+            'title'           => $title,
+            'chain'           => false,
+            'idempotency_key' => $idem,
+            'recipients'      => [['role' => $role, 'name' => $name, 'email' => $email]],
         ]),
     ]);
     if (is_wp_error($res)) return $res;
@@ -130,8 +150,7 @@ function esignly_send_from_template($template_key, $title, $name, $email, $role 
     }
     if ($code < 200 || $code >= 300) {
         $body = json_decode(wp_remote_retrieve_body($res), true);
-        $err  = is_array($body) ? ($body['message'] ?? ($body['error'] ?? ('HTTP ' . $code))) : ('HTTP ' . $code);
-        return new WP_Error('esignly_api_error', $err);
+        return new WP_Error('esignly_api_error', esignly_extract_api_error($body, $code));
     }
     return $res;
 }
@@ -175,6 +194,8 @@ add_action('woocommerce_order_status_completed', function ($order_id) {
         $tpl,
         'Order #' . $order_id . ' Agreement',
         trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()),
-        $order->get_billing_email()
+        $order->get_billing_email(),
+        'Signer 1',
+        'wp-woo-' . (int) $order_id . '-' . substr(md5($tpl), 0, 8)
     );
 });
