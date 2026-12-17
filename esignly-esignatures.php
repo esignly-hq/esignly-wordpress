@@ -7,7 +7,7 @@
  * Author: eSignly (Cyber Infrastructure LLC)
  * Author URI: https://www.esignly.com
  * License: GPLv2 or later
- * Text Domain: esignly-esignatures
+ * Text Domain: esignly-esignatures-agreement-forms
  */
 if (!defined('ABSPATH')) { exit; }
 
@@ -144,22 +144,25 @@ add_shortcode('esignly_sign_form', function ($atts) {
         'button'   => 'Request eSignature',
     ], $atts);
     $msg = '';
-    if (isset($_POST['esignly_front_submit']) && check_admin_referer('esignly_front_nonce')) {
-        $name  = sanitize_text_field(wp_unslash($_POST['esignly_name'] ?? ''));
-        $email = sanitize_email(wp_unslash($_POST['esignly_email'] ?? ''));
-        $res   = esignly_send_from_template($a['template'], $a['title'] . ' - ' . $name, $name, $email, $a['role']);
-        $msg   = is_wp_error($res)
-            ? '<p style="color:#b91c1c;font-weight:600">' . esc_html($res->get_error_message()) . '</p>'
-            : '<p style="color:#15803d;font-weight:600">Signing request sent! Please check your email to review and sign.</p>';
+    if (isset($_POST['esignly_front_submit'])) {
+        $nonce = isset($_POST['_wpnonce']) ? sanitize_text_field(wp_unslash($_POST['_wpnonce'])) : '';
+        if (wp_verify_nonce($nonce, 'esignly_front_nonce')) {
+            $name  = sanitize_text_field(wp_unslash($_POST['esignly_name'] ?? ''));
+            $email = sanitize_email(wp_unslash($_POST['esignly_email'] ?? ''));
+            $res   = esignly_send_from_template($a['template'], $a['title'] . ' - ' . $name, $name, $email, $a['role']);
+            $msg   = is_wp_error($res)
+                ? '<p style="color:#b91c1c;font-weight:600">' . esc_html($res->get_error_message()) . '</p>'
+                : '<p style="color:#15803d;font-weight:600">Signing request sent! Please check your email to review and sign.</p>';
+        }
     }
     ob_start();
-    echo $msg;
+    echo wp_kses_post($msg);
     echo '<form method="post" style="max-width:440px;padding:18px;border:1px solid #e2e8f0;border-radius:10px;background:#fff">';
     wp_nonce_field('esignly_front_nonce');
     echo '<p><label style="display:block;font-weight:600">Full Name<br><input type="text" name="esignly_name" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;margin-top:4px"></label></p>';
     echo '<p><label style="display:block;font-weight:600">Email Address<br><input type="email" name="esignly_email" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;margin-top:4px"></label></p>';
     echo '<p><button type="submit" name="esignly_front_submit" style="background:#0369a1;color:#fff;padding:10px 18px;border:0;border-radius:7px;font-weight:700;cursor:pointer">' . esc_html($a['button']) . '</button></p>';
-    echo '<p style="margin:6px 0 0;font-size:11px;color:#64748b">Powered by <a href="https://www.esignly.com/?ref=wp_form" target="_blank" rel="noopener">eSignly eSignatures</a></p></form>';
+    echo '</form>';
     return ob_get_clean();
 });
 
